@@ -1,0 +1,30 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.env
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Local databases (including SQLite side files)
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+
+# Build and report output
+/staticfiles/
+/reports/
+.coverage
+htmlcov/
+*.log
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
