@@ -31,8 +31,10 @@ def api_exception_handler(exc, context):
     elif isinstance(exc, (exceptions.NotAuthenticated, exceptions.AuthenticationFailed)):
         response.data = error_body("NOT_AUTHENTICATED", str(exc.detail))
     else:
-        # For example "permission_denied" becomes PERMISSION_DENIED.
-        response.data = error_body(exc.default_code.upper(), str(exc.detail))
+        # For example "permission_denied" becomes PERMISSION_DENIED. Our stock errors also say
+        # which input caused them.
+        fields = getattr(exc, "fields", None)
+        response.data = error_body(exc.default_code.upper(), str(exc.detail), fields)
     return response
 
 
