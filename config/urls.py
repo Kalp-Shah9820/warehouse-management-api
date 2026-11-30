@@ -2,6 +2,7 @@ from django.urls import include, path
 
 urlpatterns = [
     path("health/", include("core.urls")),
+    path("api/", include("accounts.urls")),
 ]
 
 # Used when DEBUG is off.
