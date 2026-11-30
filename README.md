@@ -8,7 +8,7 @@ occupancy history.
 
 ## Status
 
-Working now: the Django project, the custom user model, the warehouse tables, demo data,
+Working now: login, roles and user administration, the warehouse tables, demo data,
 configuration from environment variables and the health check. The rest is listed under
 [Planned](#planned).
 
@@ -86,6 +86,34 @@ test harness. It contains no accounts or secrets.
 | Method | Path | Access | Response |
 |---|---|---|---|
 | GET | `/health/` | Public | 200 `{"status": "ok"}`, or 503 `NOT_READY` if the database does not answer or is not migrated |
+| POST | `/api/auth/login/` | Public | 200 with `token` and `user`, or 400 `INVALID_CREDENTIALS` |
+| POST | `/api/auth/logout/` | Any role | 204. Deletes the token, which signs the user out everywhere |
+| GET | `/api/auth/me/` | Any role | 200 with the current user |
+| GET | `/api/users/` | Admin | 200 with all users |
+| POST | `/api/users/` | Admin | 201 with the new user. Body: `username`, `password`, `role` |
+| PATCH | `/api/users/{id}/` | Admin | 200 with the user. Body: `role`, `is_active`, or both |
+| POST | `/api/users/{id}/set-password/` | Admin | 204. Body: `password`. Signs that user out |
+
+Every endpoint except the two public ones needs the header `Authorization: Token <token>`:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/auth/login/   -H "Content-Type: application/json"   -d '{"username": "demo_admin", "password": "<admin-password>"}'
+
+curl http://127.0.0.1:8000/api/users/ -H "Authorization: Token <token>"
+```
+
+Without a valid token the answer is 401 `NOT_AUTHENTICATED`. With the wrong role it is 403
+`PERMISSION_DENIED`.
+
+User rules:
+
+- `role` can be `AUDITOR` or `TECHNICIAN`. Admins are only created with `seed_demo` or
+  `python manage.py createsuperuser`.
+- Passwords need at least 12 characters and cannot be common, only digits, or similar to the
+  username.
+- Usernames are ASCII and unique ignoring case.
+- Deactivating a user deletes their token. Users are never deleted.
+- Admins cannot deactivate themselves or change their own role (400 `SELF_LOCKOUT`).
 
 Errors use one format:
 
@@ -118,13 +146,12 @@ The host and origin variables are comma-separated. Spaces and trailing slashes a
 python manage.py test
 ```
 
-They cover the health check, the user model, the settings, the error format, the database
-constraints, `seed_demo` and `reset_demo`. `WARNING` and `ERROR` lines in the output come from
+They cover the health check, login, user administration, the role rules for every endpoint, the
+settings, the error format, the database constraints, `seed_demo` and `reset_demo`. `WARNING` and `ERROR` lines in the output come from
 tests that cause errors on purpose. Run them on SQLite (without `DATABASE_URL`): some check
 SQLite's error text.
 
 ## Planned
 
-- Login, roles and user administration
 - Load, unload, map, shuttle and dashboard endpoints
 - Deployment instructions
