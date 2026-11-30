@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     "corsheaders",
     "core",
     "accounts",
+    "warehouse",
 ]
 
 MIDDLEWARE = [
@@ -63,6 +64,7 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
+TEST_RUNNER = "config.test_runner.FastPasswordTestRunner"
 
 # --- Database -----------------------------------------------------------------
 
