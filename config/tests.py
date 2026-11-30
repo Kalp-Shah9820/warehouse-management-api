@@ -1,5 +1,6 @@
 import json
 import os
+import secrets
 import subprocess
 import sys
 from unittest.mock import patch
@@ -38,7 +39,8 @@ PRINT_SETTINGS = """
 import json
 from config import settings as s
 print(json.dumps({"db": {**s.DATABASES["default"], "PASSWORD": ""}, "debug": s.DEBUG,
-                  "hosts": s.ALLOWED_HOSTS, "cors": s.CORS_ALLOWED_ORIGINS}))
+                  "hosts": s.ALLOWED_HOSTS, "cors": s.CORS_ALLOWED_ORIGINS,
+                  "hsts": getattr(s, "SECURE_HSTS_SECONDS", 0)}))
 """
 
 
@@ -78,6 +80,7 @@ class SettingsTests(SimpleTestCase):
         self.assertEqual(data["hosts"], ["127.0.0.1", "localhost"])
         self.assertEqual(data["db"]["ENGINE"], "django.db.backends.sqlite3")
         self.assertTrue(data["db"]["NAME"].endswith("db.sqlite3"))
+        self.assertEqual(data["hsts"], 0)
 
     def test_sqlite_path(self):
         data = self.load_ok(SQLITE_PATH="custom.sqlite3")
@@ -95,6 +98,31 @@ class SettingsTests(SimpleTestCase):
         self.assertTrue(data["db"]["CONN_HEALTH_CHECKS"])
         self.assertEqual(data["db"]["OPTIONS"]["sslmode"], "require")
         self.assertEqual(data["cors"], [])
+        self.assertEqual(data["hsts"], 30 * 24 * 60 * 60)
+
+    def test_url_options_are_passed_to_postgres(self):
+        data = self.load_ok(
+            DATABASE_URL="postgresql://u@db.example/wms?sslmode=require&channel_binding=require",
+            DJANGO_SECRET_KEY="x",
+        )
+        self.assertEqual(
+            data["db"]["OPTIONS"], {"sslmode": "require", "channel_binding": "require"}
+        )
+
+    def test_hosted_settings_pass_djangos_deployment_check(self):
+        env = {k: v for k, v in os.environ.items() if k not in self.VARIABLES}
+        hosted = {
+            "DATABASE_URL": "postgresql://u@db.example/wms",
+            "DJANGO_SECRET_KEY": secrets.token_urlsafe(50),
+        }
+        result = subprocess.run(
+            [sys.executable, "manage.py", "check", "--deploy", "--fail-level", "WARNING"],
+            cwd=settings.BASE_DIR,
+            env={**env, **hosted},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_local_postgres_does_not_require_ssl(self):
         data = self.load_ok(DATABASE_URL="postgresql://u@localhost/wms", DJANGO_SECRET_KEY="x")

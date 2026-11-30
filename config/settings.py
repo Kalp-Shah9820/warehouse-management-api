@@ -38,6 +38,17 @@ CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS")
 # The hosting proxy ends HTTPS and forwards plain HTTP with this header.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
+if DATABASE_URL:
+    # Browsers remember for 30 days to use HTTPS only. Sent on HTTPS responses only.
+    SECURE_HSTS_SECONDS = 30 * 24 * 60 * 60
+    CSRF_COOKIE_SECURE = True
+    # Advice from `check --deploy` that does not apply here:
+    SILENCED_SYSTEM_CHECKS = [
+        "security.W008",  # HTTPS redirect: the hosting proxy does it
+        "security.W005",  # HSTS for subdomains: this host has none
+        "security.W021",  # HSTS preload: only for whole domains, not a shared one
+    ]
+
 # Django admin and sessions are left out on purpose: the UI only uses the token API,
 # and admin edits would bypass the stock rules in the service layer.
 INSTALLED_APPS = [
