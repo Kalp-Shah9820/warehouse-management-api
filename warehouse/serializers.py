@@ -15,14 +15,13 @@ class UpperCaseField(serializers.CharField):
         return value.upper() if value.isascii() else value
 
 
+check_pallet_number = RegexValidator(
+    r"^[A-Z0-9-]{3,32}\Z", "Use 3 to 32 letters, digits or hyphens."
+)
+
+
 class LoadSerializer(serializers.Serializer):
-    pallet_number = UpperCaseField(
-        validators=[
-            RegexValidator(
-                r"^[A-Z0-9-]{3,32}\Z", "Use 3 to 32 letters, digits or hyphens."
-            )
-        ]
-    )
+    pallet_number = UpperCaseField(validators=[check_pallet_number])
     barcode = UpperCaseField(
         validators=[RegexValidator(r"^[A-Z0-9]{4,64}\Z", "Use 4 to 64 letters or digits.")]
     )
@@ -33,6 +32,8 @@ class LoadSerializer(serializers.Serializer):
 
 class UnloadSerializer(serializers.Serializer):
     location_code = UpperCaseField()
+    # Optional: the pallet expected there. An empty value is an error, not "no check".
+    pallet_number = UpperCaseField(required=False, validators=[check_pallet_number])
 
 
 class PalletQuerySerializer(serializers.Serializer):

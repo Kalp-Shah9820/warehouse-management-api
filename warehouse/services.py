@@ -8,6 +8,7 @@ from warehouse.exceptions import (
     DuplicatePallet,
     LocationEmpty,
     LocationOccupied,
+    PalletMismatch,
     TransferPoint,
 )
 from warehouse.models import (
@@ -62,12 +63,18 @@ def load_pallet(user, data):
 
 
 @transaction.atomic
-def unload_pallet(user, location_code):
-    """Return the pallet at a storage location to A1 and take it out of stock."""
+def unload_pallet(user, location_code, expected_number=None):
+    """Return the pallet at a storage location to A1 and take it out of stock.
+
+    expected_number is the pallet the user saw and confirmed. If another user has replaced it
+    in the meantime, the operation is refused instead of removing the wrong pallet.
+    """
     location = lock_storage_location(location_code)
     pallet = Pallet.objects.filter(location=location).first()
     if pallet is None:
         raise LocationEmpty()
+    if expected_number is not None and pallet.pallet_number != expected_number:
+        raise PalletMismatch()
     now = timezone.now()
     pallet.status = Pallet.Status.UNLOADED
     pallet.location = None

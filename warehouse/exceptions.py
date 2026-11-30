@@ -32,6 +32,12 @@ class LocationEmpty(StockError):
     default_detail = "There is no pallet at this location."
 
 
+class PalletMismatch(StockError):
+    default_code = "pallet_mismatch"
+    default_detail = "This location now holds a different pallet."
+    field = "pallet_number"
+
+
 class DuplicatePallet(StockError):
     default_code = "duplicate_pallet"
     default_detail = "A pallet with this number is already in stock."

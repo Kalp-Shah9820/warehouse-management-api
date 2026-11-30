@@ -92,6 +92,16 @@ class ConcurrencyTests(TransactionTestCase):
             self.assertEqual(results, ["location_empty"] * (self.THREADS - 1) + ["ok"])
             self.assert_consistent(0)
 
+    def test_expected_pallet_checked_under_the_lock(self):
+        # Both expect P-1. Only one may get it, and the other must not remove anything else.
+        for _ in range(self.ROUNDS):
+            load(self.user, "B2", pallet_number="P-1")
+            results = self.run_together(
+                [lambda: services.unload_pallet(self.user, "B2", "P-1")] * self.THREADS
+            )
+            self.assertEqual(results, ["location_empty"] * (self.THREADS - 1) + ["ok"])
+            self.assert_consistent(0)
+
     def test_first_operations_of_the_day(self):
         # No snapshot row exists yet, so every thread tries to create it.
         for _ in range(self.ROUNDS):

@@ -203,8 +203,8 @@ class LoadTests(OperationTestCase):
 
 
 class UnloadTests(OperationTestCase):
-    def unload(self, code="B2"):
-        return self.client.post(UNLOAD, {"location_code": code})
+    def unload(self, code="B2", **extra):
+        return self.client.post(UNLOAD, {"location_code": code, **extra})
 
     def test_unload(self):
         other = create_user("other", "ADMIN")
@@ -261,9 +261,35 @@ class UnloadTests(OperationTestCase):
         self.assertEqual(Pallet.objects.filter(pallet_number="P-1").count(), 3)
         self.assertEqual(StockMovement.objects.count(), 6)
 
-    def assert_unload_refused(self, code, status, error, field="location_code"):
+    def assert_unload_refused(self, code, status, error, field="location_code", **extra):
         before = self.state()
-        self.assert_refused(self.unload(code), status, error, field, before)
+        self.assert_refused(self.unload(code, **extra), status, error, field, before)
+
+    def test_expected_pallet_unloaded(self):
+        for number in ("P-1", " p-1 "):
+            with self.subTest(number):
+                load(self.user, "B2", pallet_number="P-1")
+                self.assertEqual(self.unload(pallet_number=number).status_code, 200)
+
+    def test_replaced_pallet_is_not_unloaded(self):
+        # The user opens the dialog for P-1. Meanwhile someone swaps it for P-2.
+        load(self.user, "B2", pallet_number="P-1")
+        services.unload_pallet(self.user, "B2")
+        load(self.user, "B2", pallet_number="P-2")
+        self.assert_unload_refused(
+            "B2", 409, "PALLET_MISMATCH", "pallet_number", pallet_number="P-1"
+        )
+
+    def test_expected_pallet_already_gone(self):
+        self.assert_unload_refused("B2", 409, "LOCATION_EMPTY", pallet_number="P-1")
+
+    def test_invalid_expected_pallet_is_not_ignored(self):
+        load(self.user, "B2")
+        for number in ("", "  ", "AB", "P_1", None):
+            with self.subTest(number=number):
+                self.assert_unload_refused(
+                    "B2", 400, "VALIDATION_ERROR", "pallet_number", pallet_number=number
+                )
 
     def test_empty_location_refused(self):
         self.assert_unload_refused("B2", 409, "LOCATION_EMPTY")

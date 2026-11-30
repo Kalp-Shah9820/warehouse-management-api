@@ -86,7 +86,10 @@ class UnloadView(APIView):
     def post(self, request):
         serializer = UnloadSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        pallet = services.unload_pallet(request.user, serializer.validated_data["location_code"])
+        data = serializer.validated_data
+        pallet = services.unload_pallet(
+            request.user, data["location_code"], data.get("pallet_number")
+        )
         return Response(PalletSerializer(pallet).data)
 
 
