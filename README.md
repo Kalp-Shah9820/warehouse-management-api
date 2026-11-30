@@ -9,7 +9,8 @@ occupancy history.
 ## Status
 
 Working now: every endpoint listed below, demo data and configuration from environment
-variables. Deployment instructions are still [planned](#planned).
+variables. The [deployment](#deployment) settings were tested on a simulated host. The API is
+not hosted yet.
 
 ## Requirements
 
@@ -96,7 +97,7 @@ test harness. It contains no accounts or secrets.
 | GET | `/api/locations/{code}/` | Any role | 200 with one location |
 | GET | `/api/pallets/?status=&search=` | Any role | 200 with up to 200 pallets, newest first |
 | POST | `/api/operations/load/` | Technician, admin | 201 with the pallet |
-| POST | `/api/operations/unload/` | Technician, admin | 200 with the pallet. Body: `location_code` |
+| POST | `/api/operations/unload/` | Technician, admin | 200 with the pallet. Body: `location_code`, and optionally `pallet_number` |
 | GET | `/api/shuttle/` | Any role | 200 with identifier, status and battery |
 | GET | `/api/dashboard/summary/` | Auditor, admin | 200 with counts, 7-day history and the last 10 movements |
 | GET | `/api/movements/?limit=` | Auditor, admin | 200 with the newest movements. `limit` is 1–200, default 50 |
@@ -133,8 +134,11 @@ curl -X POST http://127.0.0.1:8000/api/operations/load/ \
 
 curl -X POST http://127.0.0.1:8000/api/operations/unload/ \
   -H "Authorization: Token <token>" -H "Content-Type: application/json" \
-  -d '{"location_code": "B2"}'
+  -d '{"location_code": "B2", "pallet_number": "P-1002"}'
 ```
+
+`pallet_number` is optional when unloading. If it is sent and another pallet is there by now,
+nothing is unloaded.
 
 | Field | Rule |
 |---|---|
@@ -154,6 +158,7 @@ Text is trimmed. Pallet number, barcode and location code are converted to upper
 | 409 | `DUPLICATE_PALLET` | The pallet number is already in stock |
 | 409 | `DUPLICATE_BARCODE` | The barcode is already in stock |
 | 409 | `LOCATION_EMPTY` | There is no pallet to unload |
+| 409 | `PALLET_MISMATCH` | The location holds a different pallet than the `pallet_number` sent |
 
 ### Dashboard history
 
@@ -210,6 +215,90 @@ DATABASE_URL="postgresql://<user>:<password>@localhost/<database>" DJANGO_SECRET
   python manage.py test --noinput
 ```
 
-## Planned
+## Deployment
 
-- Deployment instructions
+The API runs as a Render web service with a Neon Postgres database. Both have a free plan. Put
+them in the same region (for example Render *Singapore* and Neon *AWS Singapore*), because
+every request makes several database queries.
+
+### 1. Database (Neon)
+
+1. Create a project with Postgres 18, or the newest version offered, in the chosen region.
+2. Open **Connect**, turn **Connection pooling** off and copy the connection string. It looks
+   like `postgresql://<user>:<password>@<host>/<database>?sslmode=require&channel_binding=require`,
+   and the host must not contain `-pooler`.
+
+Neon recommends the direct connection for migrations. The app uses the same one, since it opens
+only 4 connections.
+
+### 2. Web service (Render)
+
+Create a **Web Service** from this repository with these settings:
+
+| Setting | Value |
+|---|---|
+| Language | Python 3 |
+| Branch | `main` |
+| Root Directory | (empty) |
+| Build Command | `pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate --noinput` |
+| Start Command | `python -m gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --threads 4 --timeout 60` |
+| Health Check Path | `/health/` |
+
+Environment variables:
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | The Neon connection string |
+| `DJANGO_SECRET_KEY` | A long random value (Render's **Generate** button) |
+| `DJANGO_DEBUG` | `false` |
+| `DJANGO_ALLOWED_HOSTS` | The service's host name, such as `<service>.onrender.com` |
+| `CORS_ALLOWED_ORIGINS` | The UI's address, such as `https://<ui-host>`. Leave it out until the UI is hosted |
+
+Do not set `PORT` or `WEB_CONCURRENCY` (Render sets them), `PYTHON_VERSION` (`.python-version`
+selects 3.12) or any `EVAL_*` variable (they are only needed for seeding).
+
+If Render gives the service a different host name than expected, update `DJANGO_ALLOWED_HOSTS`.
+Until then the health check gets a 400 and the deployment fails.
+
+Migrations run during the build, before the new version receives traffic. Free services have no
+shell and no one-off jobs, so there is nowhere else to run them.
+
+### 3. Demo data
+
+Seed once, from your own computer. Create a file outside the repository, such as
+`../hosted.env`. Keep the quotes: the `&` in the URL would otherwise break the command.
+
+```bash
+DATABASE_URL='<neon-connection-string>'
+DJANGO_SECRET_KEY='<any-value>'
+EVAL_ADMIN_PASSWORD='<admin-password>'
+EVAL_AUDITOR_PASSWORD='<auditor-password>'
+EVAL_TECHNICIAN_PASSWORD='<technician-password>'
+```
+
+```bash
+( set -a; source ../hosted.env; set +a; python manage.py seed_demo )
+```
+
+The parentheses matter. They keep `DATABASE_URL` out of your shell, so a later `runserver` or
+`test` does not use the hosted database.
+
+Do not add `seed_demo` to the build or start command. Each run adds sample values for recent
+days without a snapshot, which would hide the real history.
+
+### 4. Check
+
+```bash
+curl -i https://<service>.onrender.com/health/
+```
+
+Expect `200` and a `Strict-Transport-Security` header.
+
+### What to expect
+
+- A free Render service sleeps after 15 minutes without traffic. The next request takes about a
+  minute.
+- A free Neon database sleeps after 5 minutes. It wakes within a second, and the app reconnects
+  by itself because connections are checked before use.
+- The health check reads the database, so Render restarts the service if the database stays
+  unreachable.
