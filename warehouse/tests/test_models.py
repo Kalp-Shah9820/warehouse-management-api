@@ -52,14 +52,17 @@ class ConstraintTests(TestCase):
         }
         return Pallet.objects.create(**{**values, **changes})
 
-    def assert_refused(self, constraint, create, **values):
+    def assert_refused(self, rule, create, **values):
+        """rule is the name in the error. A pair gives the SQLite and the Postgres name."""
+        names = (rule,) if isinstance(rule, str) else rule
         with self.assertRaises(IntegrityError) as caught, transaction.atomic():
             create(**values)
-        self.assertIn(constraint, str(caught.exception))
+        message = str(caught.exception)
+        self.assertTrue(any(name in message for name in names), message)
 
     def test_one_pallet_per_location(self):
         self.assert_refused(
-            "warehouse_pallet.location_id",
+            ("warehouse_pallet.location_id", "pallet_one_per_location"),
             self.create_pallet,
             pallet_number="P-2",
             barcode="BAR2",
@@ -67,7 +70,7 @@ class ConstraintTests(TestCase):
 
     def test_pallet_number_unique_in_stock(self):
         self.assert_refused(
-            "warehouse_pallet.pallet_number",
+            ("warehouse_pallet.pallet_number", "pallet_number_unique_in_stock"),
             self.create_pallet,
             barcode="BAR2",
             location=self.c2,
@@ -75,7 +78,7 @@ class ConstraintTests(TestCase):
 
     def test_barcode_unique_in_stock(self):
         self.assert_refused(
-            "warehouse_pallet.barcode",
+            ("warehouse_pallet.barcode", "pallet_barcode_unique_in_stock"),
             self.create_pallet,
             pallet_number="P-2",
             location=self.c2,
@@ -134,7 +137,7 @@ class ConstraintTests(TestCase):
 
     def test_location_code_unique(self):
         self.assert_refused(
-            "warehouse_location.code",
+            ("warehouse_location.code", "warehouse_location_code_key"),
             Location.objects.create,
             code="B2",
             column="B",
@@ -155,7 +158,7 @@ class ConstraintTests(TestCase):
     def test_shuttle_identifier_unique(self):
         Shuttle.objects.create(identifier="S-1", battery_percent=50)
         self.assert_refused(
-            "warehouse_shuttle.identifier",
+            ("warehouse_shuttle.identifier", "warehouse_shuttle_identifier_key"),
             Shuttle.objects.create,
             identifier="S-1",
             battery_percent=50,
@@ -177,5 +180,7 @@ class ConstraintTests(TestCase):
         values = {"date": date(2026, 1, 1), "source": "SAMPLE", "occupied": 0, "free": 24}
         OccupancySnapshot.objects.create(**values)
         self.assert_refused(
-            "warehouse_occupancysnapshot.date", OccupancySnapshot.objects.create, **values
+            ("warehouse_occupancysnapshot.date", "warehouse_occupancysnapshot_date_key"),
+            OccupancySnapshot.objects.create,
+            **values,
         )

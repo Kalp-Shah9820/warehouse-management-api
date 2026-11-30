@@ -7,9 +7,13 @@ from rest_framework.test import APIRequestFactory
 from accounts.models import User
 from accounts.permissions import IsAdmin, IsAuditorOrAdmin, IsTechnicianOrAdmin
 from accounts.tests.helpers import ROLES, client_for, create_user
+from warehouse.models import Pallet
+from warehouse.tests.helpers import create_shuttle, load, load_data
 
 EVERYONE = set(ROLES)
 ADMIN = {"ADMIN"}
+AUDITOR_OR_ADMIN = {"AUDITOR", "ADMIN"}
+TECHNICIAN_OR_ADMIN = {"TECHNICIAN", "ADMIN"}
 
 # (method, URL, roles allowed)
 MATRIX = [
@@ -19,6 +23,14 @@ MATRIX = [
     ("post", "/api/users/", ADMIN),
     ("patch", "/api/users/{id}/", ADMIN),
     ("post", "/api/users/{id}/set-password/", ADMIN),
+    ("get", "/api/locations/", EVERYONE),
+    ("get", "/api/locations/{code}/", EVERYONE),
+    ("get", "/api/pallets/", EVERYONE),
+    ("post", "/api/operations/load/", TECHNICIAN_OR_ADMIN),
+    ("post", "/api/operations/unload/", TECHNICIAN_OR_ADMIN),
+    ("get", "/api/shuttle/", EVERYONE),
+    ("get", "/api/dashboard/summary/", AUDITOR_OR_ADMIN),
+    ("get", "/api/movements/", AUDITOR_OR_ADMIN),
 ]
 PUBLIC = ["/health/", "/api/auth/login/"]
 
@@ -28,10 +40,11 @@ class PermissionMatrixTests(TestCase):
     def setUpTestData(cls):
         cls.users = {role: create_user(f"user_{role}", role) for role in ROLES}
         cls.target = create_user("target", "AUDITOR")
+        create_shuttle()
 
     def call(self, client, method, url):
         # The empty body may be refused with 400, but only after the permission check.
-        return getattr(client, method)(url.format(id=self.target.pk), {})
+        return getattr(client, method)(url.format(id=self.target.pk, code="B2"), {})
 
     def test_each_role(self):
         for method, url, allowed in MATRIX:
@@ -65,6 +78,26 @@ class PermissionMatrixTests(TestCase):
         self.target.refresh_from_db()
         self.assertTrue(self.target.is_active)
 
+    def test_auditor_cannot_change_stock(self):
+        pallet = load(self.users["ADMIN"], "B2")
+        client = client_for(self.users["AUDITOR"])
+        response = client.post("/api/operations/load/", load_data(location_code="C2"))
+        self.assertEqual(response.status_code, 403)
+        response = client.post("/api/operations/unload/", {"location_code": "B2"})
+        self.assertEqual(response.status_code, 403)
+        pallet.refresh_from_db()
+        self.assertEqual(list(Pallet.objects.all()), [pallet])
+        self.assertEqual((pallet.status, pallet.location.code), ("STORED", "B2"))
+
+    def test_technician_and_admin_can_change_stock(self):
+        for role in ("TECHNICIAN", "ADMIN"):
+            with self.subTest(role):
+                client = client_for(self.users[role])
+                response = client.post("/api/operations/load/", load_data(location_code="B2"))
+                self.assertEqual(response.status_code, 201)
+                response = client.post("/api/operations/unload/", {"location_code": "B2"})
+                self.assertEqual(response.status_code, 200)
+
     def test_role_is_checked_before_the_record_exists(self):
         # A technician must not learn which user ids exist.
         response = client_for(self.users["TECHNICIAN"]).patch("/api/users/999999/", {})
@@ -81,7 +114,8 @@ class MatrixIsCompleteTests(SimpleTestCase):
         for pattern in patterns or get_resolver().url_patterns:
             url = prefix + str(pattern.pattern)
             if isinstance(pattern, URLPattern):
-                yield url.replace("<int:pk>", "{id}"), pattern.callback
+                url = url.replace("<int:pk>", "{id}").replace("<str:code>", "{code}")
+                yield url, pattern.callback
             else:
                 yield from self.urls(pattern.url_patterns, url)
 
