@@ -8,8 +8,9 @@ occupancy history.
 
 ## Status
 
-Working now: the Django project, the custom user model, configuration from environment
-variables and the health check. The rest is listed under [Planned](#planned).
+Working now: the Django project, the custom user model, the warehouse tables, demo data,
+configuration from environment variables and the health check. The rest is listed under
+[Planned](#planned).
 
 ## Requirements
 
@@ -31,7 +32,7 @@ python manage.py migrate --noinput
 python manage.py runserver 127.0.0.1:8000 --noreload
 ```
 
-In another terminal, check that it is running:
+In another terminal, check that the API is running:
 
 ```bash
 curl -i http://127.0.0.1:8000/health/
@@ -40,6 +41,45 @@ curl -i http://127.0.0.1:8000/health/
 Two messages are expected locally. One says the local-only secret key is in use, the other
 (`No directory at: …/staticfiles/`) says static files have not been collected. Neither is a
 problem for local use.
+
+## Demo data
+
+`seed_demo` creates one account per role and sample warehouse data. The passwords come from
+the environment and have no default, so set your own first:
+
+```bash
+export EVAL_ADMIN_PASSWORD="<admin-password>"
+export EVAL_AUDITOR_PASSWORD="<auditor-password>"
+export EVAL_TECHNICIAN_PASSWORD="<technician-password>"
+python manage.py seed_demo
+```
+
+It is safe to run again. What it does each time:
+
+- **Accounts:** the three demo accounts get their role, active status and password restored.
+  Other accounts are not touched. Changing a demo password signs that account out.
+- **Locations and shuttle:** the 25 locations and `SHUTTLE-01`.
+- **Pallets:** ten sample pallets, `DEMO-0001` to `DEMO-0010`, only if the pallet table is empty.
+- **History:** sample occupancy for any of the past six days that has no value. Days recorded
+  from real stock are never overwritten. Today is counted from the pallets in stock.
+
+If a password is missing, the command lists it, changes nothing and exits with status 1.
+
+### Start again from scratch
+
+> **This deletes every user and all warehouse data**, then seeds again.
+
+```bash
+SQLITE_PATH=db.sqlite3 python manage.py reset_demo --confirm-reset
+```
+
+It refuses to run without `--confirm-reset`, when `DATABASE_URL` is set, or when the database
+in use is not the file named by `SQLITE_PATH`.
+
+## Automated evaluation
+
+[evaluation.json](evaluation.json) lists the environment, setup command and health path for a
+test harness. It contains no accounts or secrets.
 
 ## Endpoints
 
@@ -67,6 +107,8 @@ into the shell first: `set -a; source .env; set +a`. An empty variable counts as
 | `CSRF_TRUSTED_ORIGINS` | None | Trusted origins for Django's CSRF check |
 | `SQLITE_PATH` | `db.sqlite3` in this folder | SQLite file |
 | `DATABASE_URL` | None | Postgres URL. Replaces SQLite. SSL is required unless the host is local |
+| `EVAL_ADMIN_USERNAME`, `EVAL_AUDITOR_USERNAME`, `EVAL_TECHNICIAN_USERNAME` | `demo_admin`, `demo_auditor`, `demo_technician` | Demo usernames, used by `seed_demo` |
+| `EVAL_ADMIN_PASSWORD`, `EVAL_AUDITOR_PASSWORD`, `EVAL_TECHNICIAN_PASSWORD` | None | Demo passwords. Required by `seed_demo` |
 
 The host and origin variables are comma-separated. Spaces and trailing slashes are removed.
 
@@ -76,12 +118,13 @@ The host and origin variables are comma-separated. Spaces and trailing slashes a
 python manage.py test
 ```
 
-They cover the health check, the user model, the settings and the error format. `WARNING` and
-`ERROR` lines in the output come from tests that cause errors on purpose.
+They cover the health check, the user model, the settings, the error format, the database
+constraints, `seed_demo` and `reset_demo`. `WARNING` and `ERROR` lines in the output come from
+tests that cause errors on purpose. Run them on SQLite (without `DATABASE_URL`): some check
+SQLite's error text.
 
 ## Planned
 
-- Warehouse models and the `seed_demo` and `reset_demo` commands
 - Login, roles and user administration
 - Load, unload, map, shuttle and dashboard endpoints
 - Deployment instructions
