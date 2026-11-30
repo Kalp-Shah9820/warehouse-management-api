@@ -8,9 +8,8 @@ occupancy history.
 
 ## Status
 
-Working now: login, roles and user administration, the warehouse tables, demo data,
-configuration from environment variables and the health check. The rest is listed under
-[Planned](#planned).
+Working now: every endpoint listed below, demo data and configuration from environment
+variables. Deployment instructions are still [planned](#planned).
 
 ## Requirements
 
@@ -93,11 +92,21 @@ test harness. It contains no accounts or secrets.
 | POST | `/api/users/` | Admin | 201 with the new user. Body: `username`, `password`, `role` |
 | PATCH | `/api/users/{id}/` | Admin | 200 with the user. Body: `role`, `is_active`, or both |
 | POST | `/api/users/{id}/set-password/` | Admin | 204. Body: `password`. Signs that user out |
+| GET | `/api/locations/` | Any role | 200 with all 25 locations, each with its `pallet` or `null` |
+| GET | `/api/locations/{code}/` | Any role | 200 with one location |
+| GET | `/api/pallets/?status=&search=` | Any role | 200 with up to 200 pallets, newest first |
+| POST | `/api/operations/load/` | Technician, admin | 201 with the pallet |
+| POST | `/api/operations/unload/` | Technician, admin | 200 with the pallet. Body: `location_code` |
+| GET | `/api/shuttle/` | Any role | 200 with identifier, status and battery |
+| GET | `/api/dashboard/summary/` | Auditor, admin | 200 with counts, 7-day history and the last 10 movements |
+| GET | `/api/movements/?limit=` | Auditor, admin | 200 with the newest movements. `limit` is 1–200, default 50 |
 
 Every endpoint except the two public ones needs the header `Authorization: Token <token>`:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/api/auth/login/   -H "Content-Type: application/json"   -d '{"username": "demo_admin", "password": "<admin-password>"}'
+curl -X POST http://127.0.0.1:8000/api/auth/login/ \
+  -H "Content-Type: application/json" \
+  -d '{"username": "demo_admin", "password": "<admin-password>"}'
 
 curl http://127.0.0.1:8000/api/users/ -H "Authorization: Token <token>"
 ```
@@ -115,7 +124,49 @@ User rules:
 - Deactivating a user deletes their token. Users are never deleted.
 - Admins cannot deactivate themselves or change their own role (400 `SELF_LOCKOUT`).
 
-Errors use one format:
+### Load and unload
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/operations/load/ \
+  -H "Authorization: Token <token>" -H "Content-Type: application/json" \
+  -d '{"pallet_number": "P-1002", "barcode": "8901234567890", "product_name": "Bearings", "quantity": 40, "location_code": "B2"}'
+
+curl -X POST http://127.0.0.1:8000/api/operations/unload/ \
+  -H "Authorization: Token <token>" -H "Content-Type: application/json" \
+  -d '{"location_code": "B2"}'
+```
+
+| Field | Rule |
+|---|---|
+| `pallet_number` | 3–32 letters, digits or hyphens. Not already in stock |
+| `barcode` | 4–64 letters or digits. Not already in stock |
+| `product_name` | 1–120 characters |
+| `quantity` | Whole number, 1–100000 |
+| `location_code` | `A1` to `E5`, but not the transfer point `A1` |
+
+Text is trimmed. Pallet number, barcode and location code are converted to upper case.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | A field breaks a rule, or the location does not exist |
+| 400 | `TRANSFER_POINT` | The location is A1 |
+| 409 | `LOCATION_OCCUPIED` | The location already holds a pallet |
+| 409 | `DUPLICATE_PALLET` | The pallet number is already in stock |
+| 409 | `DUPLICATE_BARCODE` | The barcode is already in stock |
+| 409 | `LOCATION_EMPTY` | There is no pallet to unload |
+
+### Dashboard history
+
+`history` has seven days in UTC, oldest first, ending with today. `source` says where each
+value comes from:
+
+- `RECORDED`: counted from real stock. Today is always counted live.
+- `SAMPLE`: created by `seed_demo`.
+- `CARRIED`: no snapshot that day, so it repeats the day before.
+
+### Errors
+
+Errors use one format. `fields` names the inputs that caused the error, if any:
 
 ```json
 {"error": {"code": "NOT_FOUND", "message": "Not found.", "fields": {}}}
@@ -147,11 +198,18 @@ python manage.py test
 ```
 
 They cover the health check, login, user administration, the role rules for every endpoint, the
-settings, the error format, the database constraints, `seed_demo` and `reset_demo`. `WARNING` and `ERROR` lines in the output come from
-tests that cause errors on purpose. Run them on SQLite (without `DATABASE_URL`): some check
-SQLite's error text.
+settings, the error format, the database constraints, `seed_demo`, `reset_demo`, loading and
+unloading, simultaneous operations and the dashboard. `WARNING` and `ERROR` lines in the output come from tests that cause errors on purpose. The
+five concurrency tests need real row locks and are skipped on SQLite.
+
+To run everything on Postgres, set `DATABASE_URL` to a server where the user may create
+databases. The tests create and delete their own database, named `test_<database>`:
+
+```bash
+DATABASE_URL="postgresql://<user>:<password>@localhost/<database>" DJANGO_SECRET_KEY="<any-value>" \
+  python manage.py test --noinput
+```
 
 ## Planned
 
-- Load, unload, map, shuttle and dashboard endpoints
 - Deployment instructions
