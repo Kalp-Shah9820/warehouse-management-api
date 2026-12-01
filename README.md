@@ -3,14 +3,11 @@
 Backend for a 5×5 warehouse grid with role-based access, pallet loading and unloading, and
 occupancy history.
 
-- UI repository: https://github.com/Kalp-Shah9820/warehouse-management-ui
+- Hosted API: https://warehouse-management-api-1liu.onrender.com ([health check](https://warehouse-management-api-1liu.onrender.com/health/)).
+  It has no page at `/`, so a 404 there is normal.
+- Hosted app: https://warehouse-management-ui-htqk.onrender.com
+- UI repository, with the main README: https://github.com/Kalp-Shah9820/warehouse-management-ui
 - Design and API reference: [DESIGN.md](https://github.com/Kalp-Shah9820/warehouse-management-ui/blob/main/DESIGN.md) in the UI repository
-
-## Status
-
-Working now: every endpoint listed below, demo data and configuration from environment
-variables. The [deployment](#deployment) settings were tested on a simulated host. The API is
-not hosted yet.
 
 ## Requirements
 
@@ -196,6 +193,19 @@ into the shell first: `set -a; source .env; set +a`. An empty variable counts as
 
 The host and origin variables are comma-separated. Spaces and trailing slashes are removed.
 
+## Differences between local and hosted operation
+
+| | Local | Hosted |
+|---|---|---|
+| Database | SQLite file | Postgres (`DATABASE_URL`) |
+| Server | `runserver` | gunicorn, 1 process with 4 threads |
+| Simultaneous changes | One transaction at a time: it takes SQLite's write lock when it starts | Row locks on the location and the shuttle |
+| Secret key | Falls back to a public, local-only key | Required, the app does not start without it |
+| HTTPS | No | Required by the host, with HSTS |
+| Allowed UI origins | The local app by default | Only those in `CORS_ALLOWED_ORIGINS` |
+
+The database rules (one pallet per location, no duplicates) are the same on both.
+
 ## Tests
 
 ```bash
@@ -204,8 +214,9 @@ python manage.py test
 
 They cover the health check, login, user administration, the role rules for every endpoint, the
 settings, the error format, the database constraints, `seed_demo`, `reset_demo`, loading and
-unloading, simultaneous operations and the dashboard. `WARNING` and `ERROR` lines in the output come from tests that cause errors on purpose. The
-five concurrency tests need real row locks and are skipped on SQLite.
+unloading, simultaneous operations and the dashboard. `WARNING` and `ERROR` lines in the output
+come from tests that cause errors on purpose. The six concurrency tests need real row locks and are
+skipped on SQLite. Of the 188 tests, 182 run on SQLite and all 188 on Postgres.
 
 To run everything on Postgres, set `DATABASE_URL` to a server where the user may create
 databases. The tests create and delete their own database, named `test_<database>`:
